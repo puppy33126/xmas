@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Merry Christmas · To AAA.小宝</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{
+    width:100%;height:100%;overflow:hidden;background:#01020a;
+    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+    -webkit-tap-highlight-color:transparent;
+  }
+  canvas#scene{position:fixed;inset:0;display:block;}
+
+  /* ---------- 祝福面板 ---------- */
+  #panel{
+    position:fixed;right:26px;top:50%;transform:translateY(-50%);
+    width:min(430px,86vw);max-height:78vh;
+    overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth;
+    padding:24px 22px 30px;border-radius:20px;
+    background:linear-gradient(160deg,rgba(8,22,34,.76),rgba(4,12,22,.64));
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    border:1px solid rgba(110,220,255,.18);
+    box-shadow:0 18px 60px rgba(0,0,0,.65), inset 0 0 40px rgba(80,200,255,.06);
+    color:#e6f6ff;font-size:14.5px;line-height:2;letter-spacing:.3px;
+    scrollbar-width:thin;scrollbar-color:rgba(110,220,255,.35) transparent;
+  }
+  #panel::-webkit-scrollbar{width:6px;}
+  #panel::-webkit-scrollbar-track{background:transparent;}
+  #panel::-webkit-scrollbar-thumb{background:rgba(110,220,255,.3);border-radius:3px;}
+
+  #panel .title{
+    font-size:19px;font-weight:700;color:#b8f0ff;text-align:center;
+    letter-spacing:1.5px;margin-bottom:16px;
+    text-shadow:0 0 20px rgba(90,220,255,.65);
+  }
+  #panel .line{
+    opacity:0;transform:translateY(12px);
+    transition:opacity .9s cubic-bezier(.2,.7,.3,1), transform .9s cubic-bezier(.2,.7,.3,1);
+    margin-bottom:8px;
+  }
+  #panel .line.show{opacity:1;transform:none;}
+  #panel .line.sign{color:#9fe8ff;text-align:right;margin-top:14px;font-style:italic;}
+
+  /* ---------- 音乐按钮 ---------- */
+  #musicBtn{
+    position:fixed;left:26px;bottom:26px;z-index:20;
+    padding:11px 20px;border-radius:999px;cursor:pointer;
+    font-size:13.5px;letter-spacing:.5px;color:#d7f2ff;
+    background:rgba(8,22,38,.68);
+    border:1px solid rgba(110,220,255,.3);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    box-shadow:0 8px 28px rgba(0,0,0,.5);
+    transition:all .3s ease;font-family:inherit;
+  }
+  #musicBtn:hover{border-color:rgba(110,220,255,.65);color:#fff;transform:translateY(-2px);}
+  #musicBtn.playing{
+    border-color:rgba(120,255,210,.6);color:#b8ffe6;
+    animation:pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{box-shadow:0 8px 28px rgba(0,0,0,.5), 0 0 0 0 rgba(120,255,210,.35);}
+    50%{box-shadow:0 8px 28px rgba(0,0,0,.5), 0 0 0 12px rgba(120,255,210,0);}
+  }
+
+  /* ---------- 移动端 ---------- */
+  @media (max-width:900px){
+    #panel{
+      right:auto;left:50%;top:auto;bottom:14px;transform:translateX(-50%);
+      width:calc(100vw - 28px);max-height:44vh;
+      padding:18px 16px 22px;font-size:13.5px;line-height:1.95;
+    }
+    #panel .title{font-size:16px;margin-bottom:12px;}
+    #musicBtn{left:14px;bottom:auto;top:14px;padding:8px 15px;font-size:12px;}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<div id="panel">
+  <div class="title">🎄 To AAA.小宝 🎄</div>
+  <div id="msg"></div>
+</div>
+
+<button id="musicBtn">🎵 点击播放音乐</button>
+
+<!-- 把音频文件放在同目录下，文件名改成下面这个 -->
+<audio id="bgm" loop preload="auto" src="./Every Summertime - Niall Horan.mp3"></audio>
+
+<script>
+/* =========================================================
+   0. 基础
+   ========================================================= */
+const cvs  = document.getElementById('scene');
+const ctx  = cvs.getContext('2d');
+const TAU  = Math.PI * 2;
+
+let W = 0, H = 0, DPR = 1;
+let LAYOUT = { cx:0, cy:0, treeH:0, treeR:0 };
+let parts = [], snow = [];
+let spin = 0, lastT = 0;
+let bgGrad = null;
+
+/* =========================================================
+   1. 布局
+   ========================================================= */
+function computeLayout(){
+  const small = W < 900;
+  if (small){
+    const treeH = H * 0.46;
+    return {
+      cx: W * 0.5,
+      cy: H * 0.24,
+      treeH,
+      treeR: Math.min(W * 0.30, treeH * 0.44)
+    };
+  }
+  const panelW = Math.min(430, W * 0.86) + 64;
+  const areaW  = Math.max(W - panelW, 340);
+  const treeH  = H * 0.74;
+  return {
+    cx: areaW * 0.5,
+    cy: H * 0.52,
+    treeH,
+    treeR: Math.min(areaW * 0.32, treeH * 0.36)
+  };
+}
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cvs.width  = Math.floor(W * DPR);
+  cvs.height = Math.floor(H * DPR);
+  cvs.style.width  = W + 'px';
+  cvs.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  LAYOUT = computeLayout();
+  buildTree();
+  buildSnow();
+
+  bgGrad = ctx.createRadialGradient(W*0.5, H*0.45, 0, W*0.5, H*0.45, Math.max(W,H)*0.78);
+  bgGrad.addColorStop(0,    '#08182a');
+  bgGrad.addColorStop(0.55, '#030a12');
+  bgGrad.addColorStop(1,    '#010208');
+}
+
+/* =========================================================
+   2. 构建粒子圣诞树（蓝绿相间）
+   ========================================================= */
+const LIGHTS = ['#ffd166','#ff6b6b','#4dd0e1','#f78fb3','#a29bfe','#ffffff'];
+
+function buildTree(){
+  parts = [];
+  const N = W < 900 ? 2300 : 3500;
+  const TURNS = 11;
+
+  for (let i = 0; i < N; i++){
+    const t = Math.pow(Math.random(), 1.25);
+
+    let ang;
+    if (Math.random() < 0.72){
+      ang = t * TURNS * TAU + (Math.random() - 0.5) * 1.2;
+    } else {
+      ang = Math.random() * TAU;
+    }
+
+    const rf = 0.55 + 0.45 * Math.pow(Math.random(), 0.55);
+    const isLight = Math.random() < 0.05;
+
+    let color;
+    if (isLight){
+      color = LIGHTS[(Math.random() * LIGHTS.length) | 0];
+    } else {
+      // 蓝绿相间：按粒子序号奇偶交替
+      const isBlue = (i % 2 === 0);
+      if (isBlue){
+        // 蓝色系 190 ~ 220
+        const hue   = 190 + Math.random() * 30;
+        const light = 50 + Math.random() * 28;
+        color = `hsl(${hue.toFixed(0)},88%,${light.toFixed(0)}%)`;
+      } else {
+        // 绿色系 105 ~ 155
+        const hue   = 105 + Math.random() * 50;
+        const light = 42 + Math.random() * 30;
+        color = `hsl(${hue.toFixed(0)},80%,${light.toFixed(0)}%)`;
+      }
+    }
+
+    parts.push({
+      t, ang, rf,
+      color,
+      isLight,
+      size : isLight ? 1.5 + Math.random() * 1.7 : 0.55 + Math.random() * 1.05,
+      phase: Math.random() * TAU
+    });
+  }
+}
+
+/* =========================================================
+   3. 构建雪花
+   ========================================================= */
+function buildSnow(){
+  snow = [];
+  const n = W < 900 ? 110 : 200;
+  for (let i = 0; i < n; i++){
+    snow.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: 0.4 + Math.random() * 1.6,
+      sp: 0.25 + Math.random() * 0.7,
+      drift: Math.random() * TAU,
+      a: 0.18 + Math.random() * 0.5
+    });
+  }
+}
+
+/* =========================================================
+   4. 绘制
+   ========================================================= */
+function drawTree(time){
+  const { cx, cy, treeH, treeR } = LAYOUT;
+  const FOV  = Math.max(W, H) * 1.7;
+  const cosS = Math.cos(spin);
+  const sinS = Math.sin(spin);
+
+  for (let i = 0; i < parts.length; i++){
+    const p = parts[i];
+
+    const y    = (0.5 - p.t) * treeH;
+    const maxR = treeR * Math.pow(1 - p.t, 0.92);
+    const r    = maxR * p.rf;
+
+    const x = Math.cos(p.ang) * r;
+    const z = Math.sin(p.ang) * r;
+
+    const xr = x * cosS - z * sinS;
+    const zr = x * sinS + z * cosS;
+
+    const s  = FOV / (FOV + zr);
+    const sx = cx + xr * s;
+    const sy = cy + y * s;
+
+    const depth = (treeR - zr) / (2 * treeR);
+
+    const tw    = 0.62 + 0.38 * Math.sin(time * 2.4 + p.phase);
+    const alpha = (0.26 + depth * 0.74) * tw;
+    const size  = p.size * s * (0.72 + depth * 0.55);
+
+    ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(sx, sy, size, 0, TAU);
+    ctx.fill();
+
+    if (p.isLight){
+      ctx.globalAlpha = alpha * 0.22;
+      ctx.beginPath();
+      ctx.arc(sx, sy, size * 3.4, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSnow(dt){
+  const speed = dt * 60;
+  for (let i = 0; i < snow.length; i++){
+    const s = snow[i];
+    s.y += s.sp * speed;
+    s.drift += dt * 1.1;
+    s.x += Math.sin(s.drift) * 0.45 * speed;
+
+    if (s.y > H + 6){ s.y = -6; s.x = Math.random() * W; }
+    if (s.x < -6)  s.x = W + 6;
+    if (s.x > W + 6) s.x = -6;
+
+    ctx.globalAlpha = s.a;
+    ctx.fillStyle = '#cfeaff';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawStar(time){
+  const { cx, cy, treeH } = LAYOUT;
+  const topY = cy - treeH * 0.5 - 10;
+  const pulse = 0.85 + 0.15 * Math.sin(time * 3.0);
+
+  const g = ctx.createRadialGradient(cx, topY, 0, cx, topY, 78 * pulse);
+  g.addColorStop(0,   'rgba(230,250,255,0.95)');
+  g.addColorStop(0.32,'rgba(120,220,255,0.38)');
+  g.addColorStop(1,   'rgba(120,220,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, topY, 78 * pulse, 0, TAU);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cx, topY);
+  ctx.rotate(time * 0.55);
+  ctx.beginPath();
+  const R1 = 25 * pulse, R2 = 6.5 * pulse;
+  for (let i = 0; i < 8; i++){
+    const a = i * Math.PI / 4;
+    const rr = (i % 2 === 0) ? R1 : R2;
+    const px = Math.cos(a) * rr;
+    const py = Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(225,250,255,0.95)';
+  ctx.shadowBlur = 26;
+  ctx.shadowColor = 'rgba(130,225,255,0.9)';
+  ctx.fill();
+  ctx.restore();
+  ctx.shadowBlur = 0;
+}
+
+/* =========================================================
+   5. 主循环
+   ========================================================= */
+function frame(now){
+  if (!lastT) lastT = now;
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+
+  spin += dt * 0.34;
+  const time = now / 1000;
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = 'lighter';
+  drawTree(time);
+  drawSnow(dt);
+  drawStar(time);
+
+  requestAnimationFrame(frame);
+}
+
+/* =========================================================
+   6. 祝福文字
+   ========================================================= */
+const LINES = [
+  '圣诞快乐啊。',
+  '本来想卡着零点给你发个红包完事的，但看了眼倒数日，突然发现我们从2018年9月1日认识到现在，居然已经整整3037天了，八年多啊，人生有几个八年。一想到这儿，我就觉得必须得整一篇小作文肉麻你一下，免得你老说我只会跟你互损。真的够感叹的了。',
+  '今天是12月25号圣诞节，街上肯定到处都是成双成对的，结果我俩却隔着老远。真的好久没见了，久到我翻相册看到咱俩之前那个大胡子眼镜特效的抽象合照，都差点忘了你本人到底长啥样（开玩笑的，你在我心里永远是那个最损但又最好看的。你懂的。）。说真的，最近真的特别特别想你。平时在微信上不是给你转乱七八糟的瓜条和视频就是凌晨两点发些乱七八糟的涂鸦，看着满屏的哈哈哈哈哈，其实关掉手机后，心里还是挺空的，总念叨着什么时候才能再见面，当面和你打打闹闹的。',
+  '咱俩日常就是互怼，嘴上谁也不饶谁，但只有我自己知道，遇到不开心的事、被试卷和作业压得喘不过气的时候，第一个想吐槽的人永远是你。哪怕发一句我好烦，你回我一个啥，我都觉得瞬间没那么累了。那种不用假装坚强、可以放心当个神经病的感觉，只有你能给我。',
+  '马上就要中考了，现在的日子真的又苦又枯燥，每天面对刷不完的题和倒计时，有时候真的很焦虑。但只要想到以后，想到我们约定好要考去同一个学校，我就又觉得咬咬牙还能再冲一冲。凤。咱们可得争口气。等熬过中考这关，考到一所高中，咱就能天天见面了。到时候还要一起去食堂干饭、课间一起去厕所、一起在操场看帅哥、一起吐槽老师，把这3037天里没见面的份全都补回来。以后还要一起过好多好多个圣诞节，把倒数日一直一直记下去。',
+  '今天没有真苹果给你啃了，就先欠着，等见面了给你补一个超大份的礼物。别因为复习太累就不吃饭、熬夜瞎想，你要是考砸了或者瘦了，我可不饶你。',
+  '圣诞快乐，我最最最想念的凤。希望这个冬天有人替你捂手，没有的话就想想我。祝我们中考必胜，顶峰相见，早日结束异地，一直一直一起玩。',
+  '真的挺期待中考完我们一起出去旅游。等咱们上高中我独居你和我一起住的生活。好想和你见面，好期待和你的下一次见面呀。',
+  '——永远爱你的我。'
+];
+
+const msgBox = document.getElementById('msg');
+const panel  = document.getElementById('panel');
+let lineIdx  = 0;
+
+function showNextLine(){
+  if (lineIdx >= LINES.length) return;
+
+  const div = document.createElement('div');
+  div.className = 'line' + (lineIdx === LINES.length - 1 ? ' sign' : '');
+  div.textContent = LINES[lineIdx];
+  msgBox.appendChild(div);
+  lineIdx++;
+
+  requestAnimationFrame(() => div.classList.add('show'));
+  panel.scrollTop = panel.scrollHeight;
+
+  const delay = (lineIdx === 1) ? 700 : 1400;
+  setTimeout(showNextLine, delay);
+}
+
+/* =========================================================
+   7. 音乐控制
+   ========================================================= */
+const bgm = document.getElementById('bgm');
+const btn = document.getElementById('musicBtn');
+
+function playMusic(){
+  bgm.play().then(() => {
+    btn.classList.add('playing');
+    btn.textContent = '🎵 正在播放 · 点击暂停';
+  }).catch(() => {
+    btn.textContent = '⚠️ 请点击重试（音频未加载）';
+  });
+}
+
+btn.addEventListener('click', () => {
+  if (bgm.paused) playMusic();
+  else {
+    bgm.pause();
+    btn.classList.remove('playing');
+    btn.textContent = '🎵 点击播放音乐';
+  }
+});
+
+function firstInteraction(){
+  if (bgm.paused) playMusic();
+  window.removeEventListener('pointerdown', firstInteraction);
+  window.removeEventListener('keydown', firstInteraction);
+}
+window.addEventListener('pointerdown', firstInteraction);
+window.addEventListener('keydown', firstInteraction);
+
+/* =========================================================
+   8. 启动
+   ========================================================= */
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+setTimeout(showNextLine, 900);
+</script>
+</body>
+</html>
