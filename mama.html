@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Merry Christmas · To 最爱的妈妈</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{
+    width:100%;height:100%;overflow:hidden;background:#08040a;
+    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+    -webkit-tap-highlight-color:transparent;
+  }
+  canvas#scene{position:fixed;inset:0;display:block;}
+
+  /* ---------- 祝福面板 ---------- */
+  #panel{
+    position:fixed;right:26px;top:50%;transform:translateY(-50%);
+    width:min(430px,86vw);max-height:78vh;
+    overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth;
+    padding:26px 24px 32px;border-radius:22px;
+    background:linear-gradient(160deg,rgba(34,14,24,.76),rgba(16,6,12,.66));
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    border:1px solid rgba(255,190,215,.22);
+    box-shadow:0 18px 60px rgba(0,0,0,.65), inset 0 0 42px rgba(255,180,210,.07);
+    color:#fff0f6;font-size:15px;line-height:2.05;letter-spacing:.35px;
+    scrollbar-width:thin;scrollbar-color:rgba(255,190,215,.35) transparent;
+  }
+  #panel::-webkit-scrollbar{width:6px;}
+  #panel::-webkit-scrollbar-track{background:transparent;}
+  #panel::-webkit-scrollbar-thumb{background:rgba(255,190,215,.32);border-radius:3px;}
+
+  #panel .title{
+    font-size:19px;font-weight:700;color:#ffe1b0;text-align:center;
+    letter-spacing:1.5px;margin-bottom:18px;
+    text-shadow:0 0 22px rgba(255,205,130,.7);
+  }
+  #panel .line{
+    opacity:0;transform:translateY(12px);
+    transition:opacity .95s cubic-bezier(.2,.7,.3,1), transform .95s cubic-bezier(.2,.7,.3,1);
+    margin-bottom:10px;
+  }
+  #panel .line.show{opacity:1;transform:none;}
+  #panel .line.sign{color:#ffc7df;text-align:right;margin-top:16px;font-style:italic;}
+
+  /* ---------- 音乐按钮 ---------- */
+  #musicBtn{
+    position:fixed;left:26px;bottom:26px;z-index:20;
+    padding:11px 20px;border-radius:999px;cursor:pointer;
+    font-size:13.5px;letter-spacing:.5px;color:#ffe9f3;
+    background:rgba(30,12,22,.68);
+    border:1px solid rgba(255,190,215,.32);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    box-shadow:0 8px 28px rgba(0,0,0,.5);
+    transition:all .3s ease;font-family:inherit;
+  }
+  #musicBtn:hover{border-color:rgba(255,215,150,.7);color:#fff;transform:translateY(-2px);}
+  #musicBtn.playing{
+    border-color:rgba(255,215,140,.65);color:#ffe6b8;
+    animation:pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{box-shadow:0 8px 28px rgba(0,0,0,.5), 0 0 0 0 rgba(255,210,140,.35);}
+    50%{box-shadow:0 8px 28px rgba(0,0,0,.5), 0 0 0 12px rgba(255,210,140,0);}
+  }
+
+  /* ---------- 移动端 ---------- */
+  @media (max-width:900px){
+    #panel{
+      right:auto;left:50%;top:auto;bottom:14px;transform:translateX(-50%);
+      width:calc(100vw - 28px);max-height:44vh;
+      padding:18px 16px 22px;font-size:14px;line-height:1.98;
+    }
+    #panel .title{font-size:16px;margin-bottom:12px;}
+    #musicBtn{left:14px;bottom:auto;top:14px;padding:8px 15px;font-size:12px;}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<div id="panel">
+  <div class="title">🎄 To 最爱的妈妈 🎄</div>
+  <div id="msg"></div>
+</div>
+
+<button id="musicBtn">🎵 点击播放音乐</button>
+
+<!-- 直接使用刚才已经上传到 xmas 仓库的音乐文件，不用重新上传 -->
+<audio id="bgm" loop preload="auto">
+  <source src="https://puppy33126.github.io/xmas/%E9%9F%B3%E9%A2%91-1%E5%88%868%E7%A7%92.mp3" type="audio/mpeg" />
+  <source src="./音频-1分8秒.mp3" type="audio/mpeg" />
+</audio>
+
+<script>
+/* =========================================================
+   0. 基础
+   ========================================================= */
+const cvs  = document.getElementById('scene');
+const ctx  = cvs.getContext('2d');
+const TAU  = Math.PI * 2;
+
+let W = 0, H = 0, DPR = 1;
+let LAYOUT = { cx:0, cy:0, treeH:0, treeR:0 };
+let parts = [], snow = [];
+let spin = 0, lastT = 0;
+let bgGrad = null;
+
+/* =========================================================
+   1. 布局
+   ========================================================= */
+function computeLayout(){
+  const small = W < 900;
+  if (small){
+    const treeH = H * 0.46;
+    return {
+      cx: W * 0.5,
+      cy: H * 0.24,
+      treeH,
+      treeR: Math.min(W * 0.30, treeH * 0.44)
+    };
+  }
+  const panelW = Math.min(430, W * 0.86) + 64;
+  const areaW  = Math.max(W - panelW, 340);
+  const treeH  = H * 0.74;
+  return {
+    cx: areaW * 0.5,
+    cy: H * 0.52,
+    treeH,
+    treeR: Math.min(areaW * 0.32, treeH * 0.36)
+  };
+}
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cvs.width  = Math.floor(W * DPR);
+  cvs.height = Math.floor(H * DPR);
+  cvs.style.width  = W + 'px';
+  cvs.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  LAYOUT = computeLayout();
+  buildTree();
+  buildSnow();
+
+  bgGrad = ctx.createRadialGradient(W*0.5, H*0.45, 0, W*0.5, H*0.45, Math.max(W,H)*0.78);
+  bgGrad.addColorStop(0,    '#1c0b16');
+  bgGrad.addColorStop(0.55, '#0c0409');
+  bgGrad.addColorStop(1,    '#040103');
+}
+
+/* =========================================================
+   2. 构建粒子圣诞树（粉 / 金 / 白 相间）
+   ========================================================= */
+const LIGHTS = ['#ffd700','#fff2cc','#ff9ecb','#ffb8dd','#ffe4a8','#ffffff'];
+
+function buildTree(){
+  parts = [];
+  const N = W < 900 ? 2400 : 3600;
+  const TURNS = 11;
+
+  for (let i = 0; i < N; i++){
+    const t = Math.pow(Math.random(), 1.25);
+
+    let ang;
+    if (Math.random() < 0.72){
+      ang = t * TURNS * TAU + (Math.random() - 0.5) * 1.2;
+    } else {
+      ang = Math.random() * TAU;
+    }
+
+    const rf = 0.55 + 0.45 * Math.pow(Math.random(), 0.55);
+    const isLight = Math.random() < 0.055;
+
+    let color;
+    if (isLight){
+      color = LIGHTS[(Math.random() * LIGHTS.length) | 0];
+    } else {
+      const mode = i % 3;
+      if (mode === 0){
+        // 粉色系
+        const hue   = 330 + Math.random() * 25;
+        const light = 68 + Math.random() * 16;
+        color = `hsl(${hue.toFixed(0)},86%,${light.toFixed(0)}%)`;
+      } else if (mode === 1){
+        // 金色系
+        const hue   = 42 + Math.random() * 12;
+        const light = 58 + Math.random() * 18;
+        color = `hsl(${hue.toFixed(0)},92%,${light.toFixed(0)}%)`;
+      } else {
+        // 白色 / 暖白色
+        const hue   = 35 + Math.random() * 25;
+        const light = 88 + Math.random() * 10;
+        color = `hsl(${hue.toFixed(0)},35%,${light.toFixed(0)}%)`;
+      }
+    }
+
+    parts.push({
+      t, ang, rf,
+      color,
+      isLight,
+      size : isLight ? 1.5 + Math.random() * 1.7 : 0.55 + Math.random() * 1.05,
+      phase: Math.random() * TAU
+    });
+  }
+}
+
+/* =========================================================
+   3. 构建雪花
+   ========================================================= */
+function buildSnow(){
+  snow = [];
+  const n = W < 900 ? 110 : 200;
+  for (let i = 0; i < n; i++){
+    snow.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: 0.4 + Math.random() * 1.6,
+      sp: 0.25 + Math.random() * 0.7,
+      drift: Math.random() * TAU,
+      a: 0.18 + Math.random() * 0.5
+    });
+  }
+}
+
+/* =========================================================
+   4. 绘制
+   ========================================================= */
+function drawTree(time){
+  const { cx, cy, treeH, treeR } = LAYOUT;
+  const FOV  = Math.max(W, H) * 1.7;
+  const cosS = Math.cos(spin);
+  const sinS = Math.sin(spin);
+
+  for (let i = 0; i < parts.length; i++){
+    const p = parts[i];
+
+    const y    = (0.5 - p.t) * treeH;
+    const maxR = treeR * Math.pow(1 - p.t, 0.92);
+    const r    = maxR * p.rf;
+
+    const x = Math.cos(p.ang) * r;
+    const z = Math.sin(p.ang) * r;
+
+    const xr = x * cosS - z * sinS;
+    const zr = x * sinS + z * cosS;
+
+    const s  = FOV / (FOV + zr);
+    const sx = cx + xr * s;
+    const sy = cy + y * s;
+
+    const depth = (treeR - zr) / (2 * treeR);
+
+    const tw    = 0.62 + 0.38 * Math.sin(time * 2.4 + p.phase);
+    const alpha = (0.26 + depth * 0.74) * tw;
+    const size  = p.size * s * (0.72 + depth * 0.55);
+
+    ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(sx, sy, size, 0, TAU);
+    ctx.fill();
+
+    if (p.isLight){
+      ctx.globalAlpha = alpha * 0.22;
+      ctx.beginPath();
+      ctx.arc(sx, sy, size * 3.4, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSnow(dt){
+  const speed = dt * 60;
+  for (let i = 0; i < snow.length; i++){
+    const s = snow[i];
+    s.y += s.sp * speed;
+    s.drift += dt * 1.1;
+    s.x += Math.sin(s.drift) * 0.45 * speed;
+
+    if (s.y > H + 6){ s.y = -6; s.x = Math.random() * W; }
+    if (s.x < -6)  s.x = W + 6;
+    if (s.x > W + 6) s.x = -6;
+
+    ctx.globalAlpha = s.a;
+    ctx.fillStyle = '#fff0f6';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawStar(time){
+  const { cx, cy, treeH } = LAYOUT;
+  const topY = cy - treeH * 0.5 - 10;
+  const pulse = 0.85 + 0.15 * Math.sin(time * 3.0);
+
+  const g = ctx.createRadialGradient(cx, topY, 0, cx, topY, 80 * pulse);
+  g.addColorStop(0,   'rgba(255,248,225,0.95)');
+  g.addColorStop(0.32,'rgba(255,205,130,0.42)');
+  g.addColorStop(0.65,'rgba(255,150,200,0.16)');
+  g.addColorStop(1,   'rgba(255,150,200,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, topY, 80 * pulse, 0, TAU);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cx, topY);
+  ctx.rotate(time * 0.55);
+  ctx.beginPath();
+  const R1 = 25 * pulse, R2 = 6.5 * pulse;
+  for (let i = 0; i < 8; i++){
+    const a = i * Math.PI / 4;
+    const rr = (i % 2 === 0) ? R1 : R2;
+    const px = Math.cos(a) * rr;
+    const py = Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,243,205,0.96)';
+  ctx.shadowBlur = 26;
+  ctx.shadowColor = 'rgba(255,205,130,0.95)';
+  ctx.fill();
+  ctx.restore();
+  ctx.shadowBlur = 0;
+}
+
+/* =========================================================
+   5. 主循环
+   ========================================================= */
+function frame(now){
+  if (!lastT) lastT = now;
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+
+  spin += dt * 0.34;
+  const time = now / 1000;
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = 'lighter';
+  drawTree(time);
+  drawSnow(dt);
+  drawStar(time);
+
+  requestAnimationFrame(frame);
+}
+
+/* =========================================================
+   6. 祝福文字
+   ========================================================= */
+const LINES = [
+  '送给我最爱的妈妈，妈妈你辛苦了。',
+  '今天是圣诞节，祝你圣诞快乐呀。',
+  '这个代码是我自己写的，怎么样？厉不厉害？',
+  '弄了超级久的，爱你呀。',
+  '——最爱你的宝贝。'
+];
+
+const msgBox = document.getElementById('msg');
+const panel  = document.getElementById('panel');
+let lineIdx  = 0;
+
+function showNextLine(){
+  if (lineIdx >= LINES.length) return;
+
+  const div = document.createElement('div');
+  div.className = 'line' + (lineIdx === LINES.length - 1 ? ' sign' : '');
+  div.textContent = LINES[lineIdx];
+  msgBox.appendChild(div);
+  lineIdx++;
+
+  requestAnimationFrame(() => div.classList.add('show'));
+  panel.scrollTop = panel.scrollHeight;
+
+  const delay = (lineIdx === 1) ? 900 : 1600;
+  setTimeout(showNextLine, delay);
+}
+
+/* =========================================================
+   7. 音乐控制（修复点击冲突，直接复用刚才的音乐）
+   ========================================================= */
+const bgm = document.getElementById('bgm');
+const btn = document.getElementById('musicBtn');
+
+async function toggleMusic(){
+  if (bgm.paused){
+    try {
+      await bgm.play();
+      btn.classList.add('playing');
+      btn.textContent = '🎵 正在播放 · 点击暂停';
+    } catch (err) {
+      btn.textContent = '⚠️ 请再点一次播放';
+    }
+  } else {
+    bgm.pause();
+    btn.classList.remove('playing');
+    btn.textContent = '🎵 点击播放音乐';
+  }
+}
+
+btn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleMusic();
+});
+
+/* =========================================================
+   8. 启动
+   ========================================================= */
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+setTimeout(showNextLine, 900);
+</script>
+</body>
+</html>
